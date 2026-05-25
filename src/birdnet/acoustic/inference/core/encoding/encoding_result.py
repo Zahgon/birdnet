@@ -76,14 +76,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       float: Memory size in mebibytes.
     """
-    return super().memory_size_MiB + (
-      (
-        self._embeddings.nbytes
-        + self._embeddings_masked.nbytes
-        + self._unprocessable_inputs.nbytes
-      )
-      / 1024**2
-    )
+    pass
 
   @property
   def embeddings(self) -> np.ndarray:
@@ -92,7 +85,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       np.ndarray: Embeddings with shape `(n_inputs, n_segments, emb_dim)`.
     """
-    return self._embeddings
+    pass
 
   @property
   def embeddings_masked(self) -> np.ndarray:
@@ -101,7 +94,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       np.ndarray: Boolean mask of the same shape as `embeddings`.
     """
-    return self._embeddings_masked
+    pass
 
   @property
   def emb_dim(self) -> int:
@@ -110,7 +103,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       int: Number of coefficients per embedding vector.
     """
-    return self._embeddings.shape[-1]
+    pass
 
   @property
   def max_n_segments(self) -> int:
@@ -119,7 +112,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       int: Number of overlapping windows available per file.
     """
-    return self._embeddings.shape[1]
+    pass
 
   def to_structured_array(self) -> np.ndarray:
     """Convert the embeddings and timing metadata into a structured array.
@@ -192,51 +185,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       pa.Table: Table containing dictionary-encoded inputs and embeddings lists.
     """
-    import pyarrow as pa
-
-    structured = self.to_structured_array()
-
-    arrow_arrays: dict[str, pa.Array] = {}
-    arrow_arrays[VAR_INPUT] = pa.array(structured[VAR_INPUT]).dictionary_encode()
-    arrow_arrays[VAR_START_TIME] = pa.array(
-      structured[VAR_START_TIME],
-      type=pa.from_numpy_dtype(structured[VAR_START_TIME].dtype),
-    )
-    arrow_arrays[VAR_END_TIME] = pa.array(
-      structured[VAR_END_TIME],
-      type=pa.from_numpy_dtype(structured[VAR_END_TIME].dtype),
-    )
-
-    embedding_element_type = pa.from_numpy_dtype(self._embeddings.dtype)
-    embedding_type = pa.list_(embedding_element_type)
-    arrow_arrays[VAR_EMBEDDING] = pa.array(
-      structured[VAR_EMBEDDING].tolist(),
-      type=embedding_type,
-    )
-
-    fields = [
-      pa.field(VAR_INPUT, arrow_arrays[VAR_INPUT].type, nullable=False),
-      pa.field(VAR_START_TIME, arrow_arrays[VAR_START_TIME].type, nullable=False),
-      pa.field(VAR_END_TIME, arrow_arrays[VAR_END_TIME].type, nullable=False),
-      pa.field(VAR_EMBEDDING, embedding_type, nullable=False),
-    ]
-
-    metadata: dict[bytes | str, bytes | str] = {
-      "segment_duration_s": str(self._segment_duration_s[0]),
-      "overlap_duration_s": str(self._overlap_duration_s[0]),
-      "speed": str(self._speed[0]),
-      "n_inputs": str(self.n_inputs),
-      "model_path": str(self._model_path[0]),
-      "model_version": str(self._model_version[0]),
-      "model_fmin": str(self._model_fmin[0]),
-      "model_fmax": str(self._model_fmax[0]),
-      "model_sr": str(self._model_sr[0]),
-      "model_precision": str(self._model_precision[0]),
-      "embedding_dim": str(self.emb_dim),
-    }
-    schema_with_metadata = pa.schema(fields, metadata=metadata)
-    table = pa.table(arrow_arrays, schema=schema_with_metadata)
-    return table
+    pass
 
   def to_csv(
     self,
@@ -315,7 +264,7 @@ class AcousticEncodingResultBase(AcousticResultBase):
     Returns:
       np.ndarray: Boolean mask or indices for skipped inputs.
     """
-    return self._unprocessable_inputs
+    pass
 
   def _get_extra_save_data(self) -> dict[str, np.ndarray]:
     return super()._get_extra_save_data() | {
@@ -367,11 +316,6 @@ class AcousticFileEncodingResult(AcousticEncodingResultBase):
       model_version=model_version,
     )
 
-  @property
-  def _input_dtype(self) -> type:
-    # NOTE: use dtype object for paths and species because these strings repeat often
-    # -> pointer to python string is more efficient
-    return object
 
 
 class AcousticDataEncodingResult(AcousticEncodingResultBase):

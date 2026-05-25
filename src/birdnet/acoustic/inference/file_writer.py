@@ -64,59 +64,5 @@ class QueueFileWriter:
     # Total lines: {len(sorted_lines)}."
     # )
 
-  def _run_main_loop(self) -> None:
-    assert len(self._logger.handlers) == 1
-    memory_handler = self._logger.handlers[0]
-    stop_logging = False
-    while True:
-      try:
-        get_end_marker = None
-        self._log_queue.put(get_end_marker)
-
-        # NOTE: !empty() not working reliable and qsize() not available on macOS
-        is_empty = True
-        n_received = 0
-
-        while True:
-          queue_entry = self._log_queue.get(block=True)
-          if is_end_marker := queue_entry is get_end_marker:
-            break
-          is_empty = False
-          n_received += 1
-
-          record: logging.LogRecord = queue_entry
-          self._logger.handle(record)
-        # print("Received", n_received, "log records.")
-        memory_handler.flush()
-
-        if is_empty:
-          if not stop_logging:
-            stop_logging = self._logging_stop_event.wait(self._get_logs_interval_s)
-          else:
-            self._logger.debug("Stop logging event set and log queue is empty.")
-            break
-      except OSError as e:
-        # OSError can happen if the file is closed while writing
-        if e.args[0] == "handle is closed":
-          # This is expected if the file is closed while writing
-          # e.g., when the process is terminated
-          self._cancel_event.set()
-          break
-      except EOFError:
-        print("EOFError: Queue was closed, stopping file writer.")
-        self._cancel_event.set()
-        break
-      except KeyboardInterrupt:
-        print("KeyboardInterrupt: Stopping file writer.")
-        self._cancel_event.set()
-        break
-      except Exception:
-        import sys
-        import traceback
-
-        print("Problem:", file=sys.stderr)
-        traceback.print_exc(file=sys.stderr)
-        self._cancel_event.set()
-        break
       # if not self._logging_stop_event.is_set():
       # sleep(self._get_logs_interval)

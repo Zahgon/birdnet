@@ -68,52 +68,14 @@ class GeoPredictionResult(ResultBase):
     assert week == -1 or (1 <= week <= 48)
     self._week = np.array([week], dtype=np.int8)
 
-  @property
-  def memory_size_MiB(self) -> float:
-    return super().memory_size_MiB + (
-      (
-        self._species_ids.nbytes
-        + self._species_probs.nbytes
-        + self._species_masked.nbytes
-        + self._species_list.nbytes
-        + self._latitude.nbytes
-        + self._longitude.nbytes
-        + self._week.nbytes
-      )
-      / 1024**2
-    )
 
-  @property
-  def latitude(self) -> int:
-    return int(self._latitude[0])
 
-  @property
-  def longitude(self) -> int:
-    return int(self._longitude[0])
 
-  @property
-  def week(self) -> int:
-    return int(self._week[0])
 
-  @property
-  def species_list(self) -> np.ndarray:
-    return self._species_list
 
-  @property
-  def species_ids(self) -> np.ndarray:
-    return self._species_ids
 
-  @property
-  def species_probs(self) -> np.ndarray:
-    return self._species_probs
 
-  @property
-  def species_masked(self) -> np.ndarray:
-    return self._species_masked
 
-  @property
-  def n_species(self) -> int:
-    return len(self._species_list)
 
   def _get_extra_save_data(self) -> dict[str, np.ndarray]:
     return {
@@ -172,64 +134,9 @@ class GeoPredictionResult(ResultBase):
 
     return structured_array
 
-  def to_arrow_table(
-    self,
-    sort_by: Literal["species", "confidences"] | None = "species",
-  ) -> pa.Table:
-    import pyarrow as pa
 
-    structured = self.to_structured_array(sort_by)
 
-    arrow_arrays = {}
-    arrow_arrays[VAR_SPECIES_NAME] = pa.array(
-      structured[VAR_SPECIES_NAME], type=pa.string()
-    )
-    arrow_arrays[VAR_CONFIDENCE] = pa.array(
-      structured[VAR_CONFIDENCE],
-      type=pa.from_numpy_dtype(self._species_probs.dtype),
-    )
 
-    fields = [
-      pa.field(VAR_SPECIES_NAME, arrow_arrays[VAR_SPECIES_NAME].type, nullable=False),
-      pa.field(VAR_CONFIDENCE, arrow_arrays[VAR_CONFIDENCE].type, nullable=False),
-    ]
-
-    metadata: dict[bytes | str, bytes | str] | None = {
-      "n_species": str(self.n_species),
-    }
-
-    schema_with_metadata = pa.schema(fields, metadata=metadata)
-    table = pa.table(arrow_arrays, schema=schema_with_metadata)
-    return table
-
-  def to_dataframe(
-    self, sort_by: Literal["species", "confidences"] | None = "species"
-  ) -> pd.DataFrame:
-    import pandas as pd
-
-    df = pd.DataFrame(self.to_structured_array(sort_by), copy=True)
-    return df
-
-  def to_set(self) -> set[str]:
-    structured = self.to_structured_array(sort_by=None)
-    result = set(structured[VAR_SPECIES_NAME].tolist())
-    return result
-
-  def to_txt(
-    self,
-    txt_out_path: os.PathLike[str] | str,
-    sort_by: Literal["species", "confidences"] | None = "species",
-    encoding: str = "utf8",
-  ) -> None:
-    txt_out_path = Path(txt_out_path)
-    if txt_out_path.suffix != ".txt":
-      raise ValueError("Output path must have a .txt suffix")
-
-    structured = self.to_structured_array(sort_by)
-
-    with txt_out_path.open("w", encoding=encoding) as f:
-      f.write("\n".join(structured[VAR_SPECIES_NAME]))
-      f.write("\n")
 
   def to_csv(
     self,

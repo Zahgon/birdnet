@@ -68,13 +68,6 @@ class EncodingWorker(WorkerBase):
       end_event=end_event,
     )
 
-  def _get_block(
-    self,
-    file_indices: np.ndarray,
-    segment_indices: np.ndarray,
-    infer_result: np.ndarray,
-  ) -> tuple[np.ndarray, ...]:
-    return (file_indices, segment_indices, infer_result)
 
   def _infer(self, batch: BatchT) -> BatchT:
     assert self._backend is not None

@@ -99,60 +99,52 @@ class AcousticResultBase(ResultBase):
     self._model_fmax = np.array([model_fmax], dtype=get_uint_dtype(model_fmax))
     self._model_sr = np.array([model_sr], dtype=get_uint_dtype(model_sr))
 
-  @property
-  def _input_dtype(self) -> type:
-    return self._inputs.dtype
 
   @property
   def segment_duration_s(self) -> float:
     """Segment duration as configured on the inference pipeline."""
-    return float(self._segment_duration_s[0])
+    pass
 
   @property
   def overlap_duration_s(self) -> float:
     """Overlap duration between sliding windows in seconds."""
-    return float(self._overlap_duration_s[0])
+    pass
 
   @property
   def speed(self) -> float:
     """Speed multiplier that was applied to the inputs."""
-    return float(self._speed[0])
+    pass
 
   @property
   def inputs(self) -> np.ndarray:
     """Identifiers for each input processed by the result."""
-    return self._inputs
+    pass
 
   @property
   def n_inputs(self) -> int:
     """Number of inputs in the result payload."""
-    return self._inputs.shape[0]
+    pass
 
   @property
   def input_durations(self) -> np.ndarray:
     """Durations of each input in seconds."""
-    return self._input_durations
+    pass
 
   @property
   def model_fmin(self) -> int:
     """Lower bound of the model's bandpass filter."""
-    return int(self._model_fmin[0])
+    pass
 
   @property
   def model_fmax(self) -> int:
     """Upper bound of the model's bandpass filter."""
-    return int(self._model_fmax[0])
+    pass
 
   @property
   def model_sr(self) -> int:
     """Sampling rate expected by the model."""
-    return int(self._model_sr[0])
+    pass
 
-  @property
-  def hop_duration_s(self) -> float:
-    return get_hop_duration_s(
-      self._segment_duration_s[0], self._overlap_duration_s[0], self._speed[0]
-    )
 
   def _get_extra_save_data(self) -> dict[str, np.ndarray]:
     return {
@@ -184,19 +176,7 @@ class AcousticResultBase(ResultBase):
     Returns:
       float: Memory used by metadata buffers in mebibytes.
     """
-    return super().memory_size_MiB + (
-      (
-        self._inputs.nbytes
-        + self._input_durations.nbytes
-        + self._segment_duration_s.nbytes
-        + self._overlap_duration_s.nbytes
-        + self._speed.nbytes
-        + self._model_fmin.nbytes
-        + self._model_fmax.nbytes
-        + self._model_sr.nbytes
-      )
-      / 1024**2
-    )
+    pass
 
   @abstractmethod
   def to_structured_array(self) -> np.ndarray: ...
@@ -216,20 +196,7 @@ class AcousticResultBase(ResultBase):
 
   def to_dataframe(self) -> pd.DataFrame:
     """Convert the structured array into a pandas DataFrame."""
-    import pandas as pd
-
-    structured = self.to_structured_array()
-    df_data: dict[str, object] = {}
-
-    dtype_names = structured.dtype.names
-    if dtype_names is None:
-      return pd.DataFrame(structured, copy=True)
-
-    for name in dtype_names:
-      column = structured[name]
-      df_data[name] = column.tolist() if column.ndim > 1 else column
-
-    return pd.DataFrame(df_data)
+    pass
 
   def to_parquet(
     self,
@@ -240,32 +207,7 @@ class AcousticResultBase(ResultBase):
     silent: bool = False,
   ) -> None:
     """Write the contents to disk as an Arrow Parquet file."""
-    import pyarrow.parquet as pq
-
-    path = Path(path)
-    if path.suffix != ".parquet":
-      raise ValueError("Output path must have a .parquet suffix")
-
-    if not silent:
-      print("Creating Arrow table...")  # noqa: T201
-
-    table = self.to_arrow_table()
-
-    if not silent:
-      print(f"Writing Parquet to {path.absolute()} ...")  # noqa: T201
-
-    pq.write_table(
-      table,
-      path,
-      compression=compression,
-      compression_level=compression_level,
-    )
-
-    if not silent:
-      file_size = path.stat().st_size / 1024**2
-      original_size = table.nbytes / 1024**2
-      compression_ratio = original_size / file_size if file_size > 0 else 0
-      print(f"Parquet file: {file_size:.1f} MB (compression: {compression_ratio:.1f}x)")  # noqa: T201
+    pass
 
   def __iter__(self) -> Iterable[np.ndarray]:
     """Iterate over the structured records via the iterator protocol."""
@@ -330,21 +272,9 @@ class ModelBase(ABC):
     self._species_list = species_list
     self._is_custom_model = is_custom_model
 
-  @property
-  def model_path(self) -> Path:
-    return self._model_path
 
-  @property
-  def species_list(self) -> OrderedSet[str]:
-    return self._species_list
 
-  @property
-  def n_species(self) -> int:
-    return len(self.species_list)
 
-  @property
-  def is_custom_model(self) -> bool:
-    return self._is_custom_model
 
   @classmethod
   @abstractmethod

@@ -125,10 +125,6 @@ class GeoModelV2_4(GeoModelBase):
   def get_version(cls) -> GEO_MODEL_VERSIONS:
     return GEO_MODEL_VERSION_V2_4
 
-  @classmethod
-  @final
-  def get_model_type(cls) -> MODEL_TYPES:
-    return MODEL_TYPE_GEO
 
   def predict_session(
     self,

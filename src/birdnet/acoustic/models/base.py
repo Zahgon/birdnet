@@ -32,13 +32,7 @@ class AcousticModelBase(ModelBase, ABC):
     self._backend_type = backend_type
     self._backend_kwargs = backend_kwargs
 
-  @property
-  def backend_type(self) -> type[VersionedAcousticBackendProtocol]:
-    return self._backend_type
 
-  @property
-  def backend_kwargs(self) -> dict[str, Any]:
-    return self._backend_kwargs
 
   @classmethod
   @abstractmethod

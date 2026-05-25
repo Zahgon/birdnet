@@ -15,16 +15,8 @@ def get_session_logger(session_id: str) -> logging.Logger:
   return logger
 
 
-def get_session_logging_level(session_id: str) -> int:
-  result = get_session_logger(session_id).level
-  return result
 
 
-def init_session_logger(session_id: str, logging_level: int) -> None:
-  init_package_logger(logging_level)
-  root = get_session_logger(session_id)
-  root.setLevel(logging_level)
-  root.propagate = False
 
 
 def get_logger_from_session(session_id: str, name: str) -> logging.Logger:
@@ -34,11 +26,6 @@ def get_logger_from_session(session_id: str, name: str) -> logging.Logger:
   return logger
 
 
-def remove_session_queue_handler(session_id: str, handler: QueueHandler) -> None:
-  root = get_session_logger(session_id)
-  # check has queue handler already
-  assert handler in root.handlers
-  root.removeHandler(handler)
 
 
 def add_session_queue_handler(session_id: str, logging_queue: Queue) -> QueueHandler:
@@ -48,12 +35,6 @@ def add_session_queue_handler(session_id: str, logging_queue: Queue) -> QueueHan
   return h
 
 
-def session_queue_handler_exists(session_id: str, logging_queue: Queue) -> bool:
-  root = get_session_logger(session_id)
-  for handler in root.handlers:
-    if isinstance(handler, QueueHandler) and handler.queue is logging_queue:
-      return True
-  return False
 
 
 class LogableProcessBase:
@@ -72,35 +53,5 @@ class LogableProcessBase:
     self.__session_id = session_id
     self._session_hash = get_session_id_hash(session_id)
 
-  def _init_logging(self) -> None:
-    if mp.get_start_method() in ("spawn", "forkserver"):
-      init_session_logger(self.__session_id, self.__logging_level)
-      self.__local_queue_handler = add_session_queue_handler(
-        self.__session_id, self.__logging_queue
-      )
-    else:
-      assert mp.get_start_method() == "fork"
-      assert session_queue_handler_exists(self.__session_id, self.__logging_queue)
-    self.__logger = get_logger_from_session(self.__session_id, self.__name)
-    self.__logger.debug(
-      f"Initialized logging for session {self._session_hash} -> {self.__name}."
-    )
 
-  def _uninit_logging(self) -> None:
-    assert self.__logger is not None
-    self.__logger.debug(
-      f"Uninitializing logging for session {self._session_hash} -> {self.__name}."
-    )
-    if mp.get_start_method() in ("spawn", "forkserver"):
-      assert self.__local_queue_handler is not None
-      remove_session_queue_handler(self.__session_id, self.__local_queue_handler)
-    else:
-      assert mp.get_start_method() == "fork"
-      assert self.__local_queue_handler is None
-    self.__local_queue_handler = None
-    self.__logger = None
 
-  @property
-  def _logger(self) -> logging.Logger:
-    assert self.__logger is not None
-    return self.__logger

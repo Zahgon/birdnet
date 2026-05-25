@@ -46,32 +46,6 @@ class PredictionStrategy(
     AcousticPredictionResultBase, PredictionConfig, AcousticPredictionTensor
   ]
 ):
-  def validate_config(
-    self, config: InferenceConfig, specific_config: PredictionConfig
-  ) -> None:
-    if specific_config.apply_sigmoid:
-      if specific_config.sigmoid_sensitivity is None:
-        raise ValueError("sigmoid_sensitivity required when apply_sigmoid=True")
-      if not 0.5 <= specific_config.sigmoid_sensitivity <= 1.5:
-        raise ValueError("sigmoid_sensitivity must be in [0.5, 1.5]")
-
-    if specific_config.custom_species_list:
-      for species_name in specific_config.custom_species_list:
-        if species_name not in config.model_conf.species_list:
-          raise ValueError(f"species '{species_name}' not in model's species list")
-
-    if specific_config.custom_confidence_thresholds:
-      for species_name in specific_config.custom_confidence_thresholds:
-        if species_name not in config.model_conf.species_list:
-          raise ValueError(f"species '{species_name}' not in model's species list")
-
-    if specific_config.top_k is not None and specific_config.top_k > len(
-      config.model_conf.species_list
-    ):
-      raise ValueError(
-        f"top_k cannot be larger than species count "
-        f"({len(config.model_conf.species_list)})"
-      )
 
   def create_tensor(
     self,
@@ -101,52 +75,6 @@ class PredictionStrategy(
       else config.model_conf.n_species
     )
 
-  def create_workers(
-    self,
-    session_id: str,
-    config: InferenceConfig,
-    specific_config: PredictionConfig,
-    resources: PipelineResources,
-  ) -> list[WorkerBase]:
-    species_blacklist = create_species_blacklist(config, specific_config)
-    species_thresholds = create_thresholds(config, specific_config)
-    top_k = self.get_top_k(config, specific_config)
-
-    return [
-      PredictionWorker(
-        session_id=session_id,
-        backend_loader=resources.worker_resources.backend_loader,
-        device=resources.worker_resources.devices[i],
-        top_k=top_k,
-        species_thresholds=species_thresholds,
-        species_blacklist=species_blacklist,
-        batch_size=config.processing_conf.batch_size,
-        wkr_ring_access_lock=resources.worker_resources.ring_access_lock,
-        n_slots=config.processing_conf.n_slots,
-        segment_duration_samples=config.model_conf.segment_size_samples,
-        out_q=resources.worker_resources.results_queue,
-        logging_queue=resources.logging_resources.logging_queue,
-        logging_level=resources.logging_resources.logging_level,
-        all_producers_finished=resources.producer_resources.all_finished,
-        rf_file_indices=resources.ring_buffer_resources.rf_file_indices,
-        rf_segment_indices=resources.ring_buffer_resources.rf_segment_indices,
-        rf_audio_samples=resources.ring_buffer_resources.rf_audio_samples,
-        rf_batch_sizes=resources.ring_buffer_resources.rf_batch_sizes,
-        rf_flags=resources.ring_buffer_resources.rf_flags,
-        sem_fill=resources.ring_buffer_resources.sem_filled_slots,
-        sem_free=resources.ring_buffer_resources.sem_free_slots,
-        apply_sigmoid=specific_config.apply_sigmoid,
-        sigmoid_sensitivity=specific_config.sigmoid_sensitivity,
-        wkr_stats_queue=resources.stats_resources.wkr_stats_queue,
-        cancel_event=resources.processing_resources.cancel_event,
-        sem_active_workers=resources.stats_resources.sem_active_workers,
-        end_event=resources.processing_resources.end_event,
-        start_signal=resources.worker_resources.start_signals[i],
-        finish_signal=resources.worker_resources.finish_signals[i],
-        half_precision=config.processing_conf.half_precision,
-      )
-      for i in range(config.processing_conf.workers)
-    ]
 
   def create_files_result(
     self,
@@ -325,8 +253,6 @@ class PredictionStrategy(
       ),
     )
 
-  def get_benchmark_dir_name(self) -> str:
-    return "predictions"
 
   def save_results_extra(
     self,
@@ -340,45 +266,10 @@ class PredictionStrategy(
     return [csv_path]
 
 
-def create_thresholds(
-  config: InferenceConfig, pred_conf: PredictionConfig
-) -> npt.NDArray:
-  default_threshold = pred_conf.default_confidence_threshold
-  if default_threshold is None:
-    default_threshold = -np.inf
-
-  thresholds = np.full(config.model_conf.n_species, default_threshold, np.float32)
-
-  if pred_conf.custom_confidence_thresholds:
-    for species_name, threshold in pred_conf.custom_confidence_thresholds.items():
-      species_id = config.model_conf.species_list.index(species_name)
-      thresholds[species_id] = threshold
-  thresholds = thresholds[np.newaxis, :]
-  thresholds.setflags(write=False)
-  return thresholds
 
 
 def create_species_blacklist(
   config: InferenceConfig, pred_config: PredictionConfig
 ) -> npt.NDArray:
   """Setup species filtering logic"""
-  # Species whitelist
-  if pred_config.custom_species_list and len(pred_config.custom_species_list) > 0:
-    species_ids_whitelist = np.empty(len(pred_config.custom_species_list), dtype=int)
-    for i, species_name in enumerate(pred_config.custom_species_list):
-      species_id = config.model_conf.species_list.index(species_name)
-      species_ids_whitelist[i] = species_id
-
-    species_whitelist = np.full(
-      config.model_conf.n_species, fill_value=False, dtype=bool
-    )
-    species_whitelist[species_ids_whitelist] = True
-  else:
-    species_whitelist = np.full(
-      config.model_conf.n_species, fill_value=True, dtype=bool
-    )
-  species_whitelist.setflags(write=False)
-
-  species_blacklist = ~species_whitelist[np.newaxis, :]
-  species_blacklist.setflags(write=False)
-  return species_blacklist
+  pass

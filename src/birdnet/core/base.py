@@ -37,17 +37,8 @@ class ResultBase(ABC):
       dtype=np.dtype("U" + str(len(model_version))),
     )
 
-  @property
-  def model_path(self) -> Path:
-    return Path(self._model_path[0])
 
-  @property
-  def model_precision(self) -> str:
-    return str(self._model_precision[0])
 
-  @property
-  def model_version(self) -> str:
-    return str(self._model_version[0])
 
   @abstractmethod
   def _get_extra_save_data(self) -> dict[str, np.ndarray]: ...
@@ -90,13 +81,6 @@ class ResultBase(ABC):
 
     return result
 
-  @property
-  def memory_size_MiB(self) -> float:
-    return (
-      self._model_path.nbytes
-      + self._model_precision.nbytes
-      + self._model_version.nbytes
-    ) / 1024**2
 
 
 class SessionBase(ABC):
@@ -157,21 +141,9 @@ class ModelBase(ABC):
     self._species_list = species_list
     self._is_custom_model = is_custom_model
 
-  @property
-  def model_path(self) -> Path:
-    return self._model_path
 
-  @property
-  def species_list(self) -> OrderedSet[str]:
-    return self._species_list
 
-  @property
-  def n_species(self) -> int:
-    return len(self.species_list)
 
-  @property
-  def is_custom_model(self) -> bool:
-    return self._is_custom_model
 
   @classmethod
   @abstractmethod

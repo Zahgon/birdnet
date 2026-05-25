@@ -92,12 +92,6 @@ class AcousticSessionBase(
     self._logger = get_logger_from_session(self._session_id, __name__)
     return self
 
-  @property
-  def _resources(self) -> PipelineResources:
-    assert self._is_initialized
-    assert self._resource_manager is not None
-    assert self._resource_manager.resources is not None
-    return self._resource_manager.resources
 
   def _run(self, inputs: list[Path] | list[tuple[np.ndarray, int]]) -> ResultType:
     assert self._is_initialized
@@ -169,19 +163,7 @@ class AcousticSessionBase(
 
     return result
 
-  def cancel(self) -> None:
-    if not self._is_initialized:
-      raise RuntimeError("Pipeline is not initialized.")
-    assert self._resources is not None
 
-    self._resources.processing_resources.cancel_event.set()
-
-  def end(self) -> None:
-    if not self._is_initialized:
-      raise RuntimeError("Pipeline is not initialized.")
-
-    assert self._resources is not None
-    self._resources.processing_resources.end_event.set()
 
   def __exit__(self, *args) -> None:  # noqa: ANN002
     assert self._is_initialized
@@ -329,11 +311,6 @@ class AcousticEncodingSession(AcousticSessionBase):
 
     return super()._run(inputs)
 
-  def run_arrays(
-    self, inputs: tuple[npt.NDArray, int] | Iterable[tuple[npt.NDArray, int]]
-  ) -> AcousticDataEncodingResult:
-    data = InferenceConfig.validate_input_audio(inputs)
-    return super()._run(data)
 
 
 class AcousticPredictionSession(AcousticSessionBase):
@@ -488,8 +465,3 @@ class AcousticPredictionSession(AcousticSessionBase):
 
     return super()._run(inputs)
 
-  def run_arrays(
-    self, inputs: tuple[npt.NDArray, int] | Iterable[tuple[npt.NDArray, int]]
-  ) -> AcousticDataPredictionResult:
-    data = InferenceConfig.validate_input_audio(inputs)
-    return super()._run(data)

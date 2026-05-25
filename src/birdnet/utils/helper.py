@@ -158,13 +158,6 @@ def max_value_for_uint_dtype(dtype: np.dtype) -> int:
   return np.iinfo(dtype).max
 
 
-def xget_max_n_segments(
-  max_duration_s: float, segment_size_s: float, overlap_duration_s: float
-) -> int:
-  effective_segment_duration_s = segment_size_s - overlap_duration_s
-  assert effective_segment_duration_s > 0
-  n_segments = math.ceil(max_duration_s / effective_segment_duration_s)
-  return n_segments
 
 
 def apply_speed_to_duration(duration_s: float, speed: float) -> float:
@@ -209,8 +202,6 @@ def uint_ctype_from_dtype(
   return code
 
 
-def uint_dtype_for_files(n_files: int) -> np.dtype:
-  return get_uint_dtype(n_files - 1)
 
 
 def get_uint_dtype(max_value: int) -> np.dtype:

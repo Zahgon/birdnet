@@ -27,7 +27,3 @@ class AcousticTensorBase:
       )
     self._unprocessable_inputs = unprocessable_inputs_np
 
-  @property
-  def unprocessable_inputs(self) -> np.ndarray:
-    assert self._unprocessable_inputs is not None
-    return self._unprocessable_inputs

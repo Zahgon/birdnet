@@ -65,38 +65,7 @@ class ResourceManager:
     self.conf = conf
     self._resources: PipelineResources | None = None
 
-  def create_resources(
-    self, session_id: str, benchmark_dir_name: str
-  ) -> PipelineResources:
-    assert self._resources is None
-    stats_resources = StatisticsResources.create(
-      session_id, self.conf, benchmark_dir_name
-    )
-    logging_resources = LoggingResources.create(session_id, stats_resources)
-    processing_resources = ProcessingResources.create()
-    analyzer_resources = InputAnalyzerResources.create(self.conf)
-    producer_resources = ProducerResources.create(self.conf)
-    worker_resources = WorkerResources.create(self.conf)
-    buf_resources = RingBufferResources.create(
-      session_id, self.conf, analyzer_resources
-    )
 
-    self._resources = PipelineResources(
-      stats_resources=stats_resources,
-      logging_resources=logging_resources,
-      processing_resources=processing_resources,
-      analyzer_resources=analyzer_resources,
-      producer_resources=producer_resources,
-      worker_resources=worker_resources,
-      ring_buffer_resources=buf_resources,
-    )
-    return self.resources
-
-  @property
-  @final
-  def resources(self) -> PipelineResources:
-    assert self._resources is not None
-    return self._resources
 
 
 @dataclass(frozen=True)
@@ -111,86 +80,7 @@ class RingBufferResources:
 
   _rf_flags_memory: shared_memory.SharedMemory | None = None
 
-  @classmethod
-  def _create(
-    cls,
-    session_id: str,
-    n_slots: int,
-    batch_size: int,
-    segment_size_samples: int,
-    segments_dtype: np.dtype,
-    max_n_files: int,
-  ) -> Self:
-    # session_id is required to run multiple sessions in parallel
-    # in multiple processes or threads in the same session
 
-    sid_hash = get_session_id_hash(session_id)
-
-    rf_file_indices = RingField(
-      f"bn_file_idx_{sid_hash}",
-      dtype=get_uint_dtype(max(0, max_n_files - 1)),
-      shape=(n_slots, batch_size),
-    )
-
-    rf_segment_indices = RingField(
-      f"bn_seg_idx_{sid_hash}",
-      dtype=segments_dtype,
-      shape=(n_slots, batch_size),
-    )
-
-    rf_audio_samples = RingField(
-      f"bn_samples_{sid_hash}",
-      dtype=np.dtype(np.float32),
-      shape=(
-        n_slots,
-        batch_size,
-        segment_size_samples,
-      ),
-    )
-
-    rf_batch_sizes = RingField(
-      f"bn_bs_{sid_hash}",
-      dtype=get_uint_dtype(batch_size),
-      shape=(n_slots,),
-    )
-
-    rf_flags = RingField(
-      f"bn_flags_{sid_hash}",
-      dtype=np.dtype(np.uint8),
-      shape=(n_slots,),
-    )
-
-    rf_file_indices.cleanup(sid_hash)
-    rf_segment_indices.cleanup(sid_hash)
-    rf_audio_samples.cleanup(sid_hash)
-    rf_batch_sizes.cleanup(sid_hash)
-    rf_flags.cleanup(sid_hash)
-
-    return cls(
-      rf_file_indices=rf_file_indices,
-      rf_segment_indices=rf_segment_indices,
-      rf_audio_samples=rf_audio_samples,
-      rf_batch_sizes=rf_batch_sizes,
-      rf_flags=rf_flags,
-      sem_free_slots=mp.Semaphore(n_slots),
-      sem_filled_slots=CountedSemaphore(0),
-    )
-
-  @classmethod
-  def create(
-    cls,
-    session_id: str,
-    conf: InferenceConfig,
-    analyzer_resources: InputAnalyzerResources,
-  ) -> RingBufferResources:
-    return cls._create(
-      session_id=session_id,
-      n_slots=conf.processing_conf.n_slots,
-      batch_size=conf.processing_conf.batch_size,
-      segment_size_samples=conf.model_conf.segment_size_samples,
-      segments_dtype=analyzer_resources.segments_dtype,
-      max_n_files=conf.processing_conf.max_n_files,
-    )
 
   def reset(self) -> None:
     pass
@@ -200,20 +90,7 @@ class RingBufferResources:
     flags = self.rf_flags.get_array(self._rf_flags_memory)
     flags[:] = WRITABLE_FLAG
 
-  @contextmanager
-  def shared_memory_context(self, session_id: str) -> Iterator[None]:
-    with (
-      create_shm_ring(session_id, self.rf_file_indices),
-      create_shm_ring(session_id, self.rf_segment_indices),
-      create_shm_ring(session_id, self.rf_audio_samples),
-      create_shm_ring(session_id, self.rf_batch_sizes),
-      create_shm_ring(session_id, self.rf_flags) as shm_ring_flags,
-    ):
-      object.__setattr__(self, "_rf_flags_memory", shm_ring_flags)
-      yield
 
-  def delete_ring_variables(self) -> None:
-    object.__setattr__(self, "_rf_flags_memory", None)
 
 
 @dataclass(frozen=True)
@@ -234,10 +111,6 @@ class ProducerResources:
 
   _unprocessed_inputs: set[int] | None = None
 
-  @property
-  def unprocessed_inputs(self) -> set[int]:
-    assert self._unprocessed_inputs is not None
-    return self._unprocessed_inputs
 
   def reset(self) -> None:
     object.__setattr__(self, "_unprocessed_inputs", None)
@@ -248,25 +121,6 @@ class ProducerResources:
     for finish_signal in self.finish_signals:
       finish_signal.clear()
 
-  @classmethod
-  def create(cls, conf: InferenceConfig) -> ProducerResources:
-    n_producers = conf.processing_conf.producers
-    n_finished_pointer = mp.Value(
-      uint_ctype_from_dtype(get_uint_dtype(n_producers)),  # type: ignore
-      0,
-      lock=True,
-    )  # type: ignore
-
-    return ProducerResources(
-      n_producers=n_producers,
-      n_finished_pointer=n_finished_pointer,
-      input_queue=Queue(),
-      ring_access_lock=mp.Lock(),
-      all_finished=mp.Event(),
-      start_signals=[mp.Event() for _ in range(n_producers)],
-      finish_signals=[mp.Event() for _ in range(n_producers)],
-      unprocessed_inputs_queue=Queue(),
-    )
 
   def collect_unprocessed_inputs(self) -> None:
     unprocessed_inputs: set[int] = set()
@@ -285,29 +139,6 @@ class WorkerResources:
   start_signals: list[multiprocessing.synchronize.Event]
   finish_signals: list[multiprocessing.synchronize.Event]
 
-  @classmethod
-  def create(cls, config: InferenceConfig) -> WorkerResources:
-    n_workers = config.processing_conf.workers
-    devices = (
-      config.processing_conf.device
-      if isinstance(config.processing_conf.device, list)
-      else [config.processing_conf.device] * n_workers
-    )
-
-    backend_loader = BackendLoader(
-      model_path=config.model_conf.path,
-      backend_type=config.model_conf.backend_type,
-      backend_kwargs=config.model_conf.backend_kwargs,
-    )
-
-    return WorkerResources(
-      results_queue=Queue(),
-      ring_access_lock=mp.Lock(),
-      devices=devices,
-      backend_loader=backend_loader,
-      start_signals=[mp.Event() for _ in range(n_workers)],
-      finish_signals=[mp.Event() for _ in range(n_workers)],
-    )
 
   def reset(self) -> None:
     for start_signal in self.start_signals:
@@ -350,15 +181,7 @@ class InputAnalyzerResources:
 
   _input_durations: np.ndarray | None = None
 
-  @property
-  def input_durations(self) -> np.ndarray:
-    assert self._input_durations is not None
-    return self._input_durations
 
-  @property
-  def unprocessed_inputs(self) -> set[int]:
-    assert self._unprocessed_inputs is not None
-    return self._unprocessed_inputs
 
   def collect_input_durations(self) -> None:
     durations: list[float] = self.analyzer_queue.get(block=True, timeout=None)
@@ -378,51 +201,10 @@ class InputAnalyzerResources:
     self.start_signal.clear()
     self.finish_signal.clear()
 
-  @classmethod
-  def create(cls, conf: InferenceConfig) -> InputAnalyzerResources:
-    reserve_n_segments = 0
-
-    if conf.processing_conf.max_audio_duration_min is not None:
-      reserve_n_segments = get_n_segments_speed(
-        conf.processing_conf.max_audio_duration_min * 60,
-        conf.model_conf.segment_size_s,
-        conf.processing_conf.overlap_duration_s,
-        conf.processing_conf.speed,
-      )
-
-    if reserve_n_segments > 0:
-      max_segment_index = reserve_n_segments - 1
-      assert max_segment_index >= 0
-      segments_dtype = get_uint_dtype(max_segment_index)
-      max_segment_ptr_value = max_segment_index
-    else:
-      segments_dtype = np.dtype(np.uint32)
-      max_segment_ptr_value = 0
-
-    segments_code_type = uint_ctype_from_dtype(segments_dtype)
-    max_segment_idx_ptr = mp.RawValue(
-      segments_code_type,  # type: ignore
-      max_segment_ptr_value,
-    )
-
-    return InputAnalyzerResources(
-      analyzer_queue=queue.Queue(),
-      input_queue=queue.Queue(),
-      tot_n_segments_ptr=mp.RawValue(ctypes.c_uint64, 0),
-      max_segment_idx_ptr=max_segment_idx_ptr,
-      segments_dtype=segments_dtype,
-      max_segment_idx_init_value=max_segment_ptr_value,
-      finished=threading.Event(),
-      start_signal=threading.Event(),
-      finish_signal=threading.Event(),
-    )
 
 
 @dataclass(frozen=True)
 class ProcessingResources:
-  @property
-  def update_interval(self) -> float:
-    return 1.0
 
   processing_finished_event: multiprocessing.synchronize.Event
   cancel_event: multiprocessing.synchronize.Event
@@ -432,9 +214,6 @@ class ProcessingResources:
 
   current_run_nr: int
 
-  @property
-  def is_first_run(self) -> bool:
-    return self.current_run_nr == 1
 
   def reset(self) -> None:
     self.processing_finished_event.clear()
@@ -444,14 +223,6 @@ class ProcessingResources:
   def increment_run_nr(self) -> None:
     object.__setattr__(self, "current_run_nr", self.current_run_nr + 1)
 
-  @classmethod
-  def create(cls) -> ProcessingResources:
-    return ProcessingResources(
-      cancel_event=mp.Event(),
-      processing_finished_event=mp.Event(),
-      end_event=mp.Event(),
-      current_run_nr=1,
-    )
 
 
 @dataclass(frozen=True)
@@ -460,21 +231,9 @@ class StatisticsResources:
   start_time: float
   start_timepoint: datetime
 
-  @property
-  def stop(self) -> float | None:
-    return self._stop
 
-  @property
-  def end_timepoint(self) -> datetime | None:
-    return self._end_timepoint
 
-  @property
-  def tracking_result(self) -> PerformanceTrackingResult | None:
-    return self._tracking_result
 
-  @property
-  def start_iso_time(self) -> str:
-    return get_iso_time(self.start_timepoint)
 
   track_performance: bool
   wkr_stats_queue: Queue | None
@@ -512,81 +271,6 @@ class StatisticsResources:
       )
       object.__setattr__(self, "_tracking_result", perf_result)
 
-  @classmethod
-  def create(
-    cls,
-    session_id: str,
-    conf: InferenceConfig,
-    benchmark_dir_name: str,
-  ) -> StatisticsResources:
-    start = time.perf_counter()
-    start_time = time.time()
-    start_timepoint = datetime.now()
-
-    track_performance = conf.output_conf.show_stats in ("progress", "benchmark")
-    benchmarking = conf.output_conf.show_stats == "benchmark"
-    use_callback = track_performance and conf.output_conf.progress_callback is not None
-
-    perf_res_queue = None
-    perf_res_start_signal = None
-    perf_res_finish_signal = None
-    wkr_stats_queue = None
-    prd_stats_queue = None
-    sem_active_workers = None
-
-    if track_performance:
-      perf_res_queue = Queue()
-      perf_res_start_signal = mp.Event()
-      perf_res_finish_signal = mp.Event()
-      wkr_stats_queue = Queue()
-      prd_stats_queue = Queue()
-      sem_active_workers = CountedSemaphore(0)
-
-    callback_start_signal = None
-    callback_finish_signal = None
-    callback_queue = None
-    callback_fn = None
-
-    if use_callback:
-      callback_start_signal = threading.Event()
-      callback_finish_signal = threading.Event()
-      callback_queue = Queue()
-      callback_fn = conf.output_conf.progress_callback
-
-    benchmark_dir = None
-    benchmark_session_dir = None
-    if benchmarking:
-      benchmark_dir = get_benchmark_dir(
-        model=MODEL_TYPE_ACOUSTIC, dir_name=benchmark_dir_name
-      )
-      session_id_hash = get_session_id_hash(session_id)
-      start_iso_time = get_iso_time(start_timepoint)
-      benchmark_session_dir = (
-        benchmark_dir / f"{start_iso_time}-session-{session_id_hash}"
-      )
-      benchmark_session_dir.mkdir(parents=True, exist_ok=True)
-
-    return StatisticsResources(
-      start=start,
-      start_time=start_time,
-      start_timepoint=start_timepoint,
-      track_performance=track_performance,
-      prd_stats_queue=prd_stats_queue,
-      wkr_stats_queue=wkr_stats_queue,
-      perf_res_queue=perf_res_queue,
-      sem_active_workers=sem_active_workers,
-      benchmarking=benchmarking,
-      benchmark_dir=benchmark_dir,
-      benchmark_session_dir=benchmark_session_dir,
-      perf_res_start_signal=perf_res_start_signal,
-      perf_res_finish_signal=perf_res_finish_signal,
-      benchmark_dir_name=benchmark_dir_name,
-      use_callback=use_callback,
-      callback_queue=callback_queue,
-      callback_start_signal=callback_start_signal,
-      callback_fn=callback_fn,
-      callback_finish_signal=callback_finish_signal,
-    )
 
   def reset(self) -> None:
     start = time.perf_counter()
@@ -601,8 +285,6 @@ class StatisticsResources:
     object.__setattr__(self, "start_timepoint", start_timepoint)
 
 
-def get_iso_time(timepoint: datetime) -> str:
-  return timepoint.strftime("%Y%m%dT%H%M%S")
 
 
 @dataclass(frozen=True)
@@ -617,37 +299,3 @@ class LoggingResources:
   def reset(self) -> None:
     pass
 
-  @classmethod
-  def create(
-    cls, session_id: str, stats_resources: StatisticsResources
-  ) -> LoggingResources:
-    session_id_hash = get_session_id_hash(session_id)
-    if stats_resources.benchmarking:
-      assert stats_resources.benchmark_session_dir is not None
-      assert stats_resources.start_iso_time is not None
-
-      session_log_file = (
-        stats_resources.benchmark_session_dir / f"{session_id_hash}.log"
-      )
-      session_log_file.write_text("", encoding="utf-8")
-      print(f"Writing logs to: {session_log_file.absolute()}")
-    else:
-      session_log_file = (
-        Path(tempfile.gettempdir()) / f"{PKG_NAME}_session_{session_id_hash}.log"
-      )
-
-    global_log_file = (
-      Path(tempfile.gettempdir()) / f"{PKG_NAME}_session_{session_id}.log"
-    )
-
-    logging_queue = Queue()
-    queue_handler = add_session_queue_handler(session_id, logging_queue)
-
-    return LoggingResources(
-      session_log_file=session_log_file,
-      global_log_file=global_log_file,
-      logging_level=get_package_logging_level(),
-      logging_queue=logging_queue,
-      queue_handler=queue_handler,
-      stop_logging_event=threading.Event(),
-    )

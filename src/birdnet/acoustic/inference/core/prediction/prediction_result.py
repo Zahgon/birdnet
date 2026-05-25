@@ -84,50 +84,14 @@ class AcousticPredictionResultBase(AcousticResultBase):
     self._species_masked = tensor._species_masked
     self._unprocessable_inputs = tensor.unprocessable_inputs
 
-  @property
-  def memory_size_MiB(self) -> float:
-    return super().memory_size_MiB + (
-      (
-        self._species_ids.nbytes
-        + self._species_probs.nbytes
-        + self._species_masked.nbytes
-        + self._species_list.nbytes
-        + self._unprocessable_inputs.nbytes
-      )
-      / 1024**2
-    )
 
-  @property
-  def species_list(self) -> np.ndarray:
-    return self._species_list
 
-  @property
-  def species_ids(self) -> np.ndarray:
-    return self._species_ids
 
-  @property
-  def species_probs(self) -> np.ndarray:
-    return self._species_probs
 
-  @property
-  def species_masked(self) -> np.ndarray:
-    return self._species_masked
 
-  @property
-  def n_species(self) -> int:
-    return len(self._species_list)
 
-  @property
-  def max_n_segments(self) -> int:
-    return self._species_ids.shape[1]
 
-  @property
-  def top_k(self) -> int:
-    return self._species_ids.shape[2]
 
-  @property
-  def unprocessable_inputs(self) -> np.ndarray:
-    return self._unprocessable_inputs
 
   def _get_extra_save_data(self) -> dict[str, np.ndarray]:
     return super()._get_extra_save_data() | {
@@ -217,52 +181,6 @@ class AcousticPredictionResultBase(AcousticResultBase):
 
     return structured_array
 
-  def to_arrow_table(self) -> pa.Table:
-    import pyarrow as pa
-
-    structured = self.to_structured_array()
-
-    arrow_arrays: dict[str, pa.Array] = {}
-    arrow_arrays[VAR_INPUT] = pa.array(structured[VAR_INPUT]).dictionary_encode()
-    arrow_arrays[VAR_START_TIME] = pa.array(
-      structured[VAR_START_TIME],
-      type=pa.from_numpy_dtype(structured[VAR_START_TIME].dtype),
-    )
-    arrow_arrays[VAR_END_TIME] = pa.array(
-      structured[VAR_END_TIME], type=pa.from_numpy_dtype(structured[VAR_END_TIME].dtype)
-    )
-    arrow_arrays[VAR_SPECIES_NAME] = pa.array(
-      structured[VAR_SPECIES_NAME]
-    ).dictionary_encode()
-    arrow_arrays[VAR_CONFIDENCE] = pa.array(
-      structured[VAR_CONFIDENCE],
-      type=pa.from_numpy_dtype(structured[VAR_CONFIDENCE].dtype),
-    )
-
-    fields = [
-      pa.field(VAR_INPUT, arrow_arrays[VAR_INPUT].type, nullable=False),
-      pa.field(VAR_START_TIME, arrow_arrays[VAR_START_TIME].type, nullable=False),
-      pa.field(VAR_END_TIME, arrow_arrays[VAR_END_TIME].type, nullable=False),
-      pa.field(VAR_SPECIES_NAME, arrow_arrays[VAR_SPECIES_NAME].type, nullable=False),
-      pa.field(VAR_CONFIDENCE, arrow_arrays[VAR_CONFIDENCE].type, nullable=False),
-    ]
-
-    metadata: dict[bytes | str, bytes | str] | None = {
-      "segment_duration_s": str(self._segment_duration_s[0]),
-      "overlap_duration_s": str(self._overlap_duration_s[0]),
-      "speed": str(self._speed[0]),
-      "n_inputs": str(self.n_inputs),
-      "n_species": str(self.n_species),
-      "model_path": str(self._model_path[0]),
-      "model_version": str(self._model_version[0]),
-      "model_fmin": str(self._model_fmin[0]),
-      "model_fmax": str(self._model_fmax[0]),
-      "model_sr": str(self._model_sr[0]),
-      "model_precision": str(self._model_precision[0]),
-    }
-    schema_with_metadata = pa.schema(fields, metadata=metadata)
-    table = pa.table(arrow_arrays, schema=schema_with_metadata)
-    return table
 
   def to_csv(
     self,
@@ -371,16 +289,7 @@ class AcousticFilePredictionResult(AcousticPredictionResultBase):
       model_version=model_version,
     )
 
-  def get_unprocessed_files(self) -> set[Path]:
-    inputs = self._inputs[self._unprocessable_inputs]
-    inputs_paths = {Path(input_str) for input_str in inputs}
-    return inputs_paths
 
-  @property
-  def _input_dtype(self) -> type:
-    # NOTE: use dtype object for paths and species because these strings repeat often
-    # -> pointer to python string is more efficient
-    return object
 
 
 class AcousticDataPredictionResult(AcousticPredictionResultBase):

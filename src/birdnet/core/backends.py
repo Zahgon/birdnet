@@ -164,10 +164,6 @@ class TFBackend(Backend, ABC):
   def name(cls) -> str:
     return MODEL_BACKEND_TF
 
-  @final
-  @classmethod
-  def supports_cow(cls) -> bool:
-    return True
 
   @classmethod
   @abstractmethod
@@ -187,16 +183,7 @@ class TFBackend(Backend, ABC):
       self._model_path, self._inference_library, allocate_tensors=True
     )
 
-  def unload(self) -> None:
-    self._interp = None
-    self._cached_shape = None
 
-  @property
-  def n_species(self) -> int:
-    assert self._interp is not None
-    output_details = self._interp.get_output_details()
-    n_species = output_details[0]["shape"][1]
-    return n_species
 
   def _set_tensor(self, batch: np.ndarray) -> None:
     assert self._interp is not None
@@ -222,21 +209,8 @@ class TFBackend(Backend, ABC):
     assert res.dtype == np.float32
     return res
 
-  def copy_from_device(self, inference_result: np.ndarray) -> np.ndarray:
-    assert isinstance(inference_result, np.ndarray)
-    return inference_result
 
-  def copy_to_device(self, batch: np.ndarray) -> np.ndarray:
-    assert isinstance(batch, np.ndarray)
-    return batch
 
-  def half_precision(self, inference_result: np.ndarray) -> np.ndarray:
-    assert isinstance(inference_result, np.ndarray)
-    assert inference_result.dtype == np.float32
-    if self._half_precision:
-      inference_result = inference_result.astype(np.float16, copy=False)
-      assert inference_result.dtype == np.float16
-    return inference_result
 
   @final
   def predict(self, batch: np.ndarray) -> np.ndarray:
@@ -268,10 +242,6 @@ class PBBackend(Backend, ABC):
   def name(cls) -> str:
     return MODEL_BACKEND_PB
 
-  @final
-  @classmethod
-  def supports_cow(cls) -> bool:
-    return False
 
   @classmethod
   @abstractmethod
@@ -305,19 +275,7 @@ class PBBackend(Backend, ABC):
       assert encoding_sig_name is not None
       self._encoding_fn = self._model.signatures[encoding_sig_name]  # type: ignore
 
-  def unload(self) -> None:
-    self._model = None
-    self._logical_device = None
-    self._predict_fn = None
-    self._encoding_fn = None
 
-  @property
-  def n_species(self) -> int:
-    assert self._predict_fn is not None
-    n_species_in_model: int = (
-      self._predict_fn.output_shapes[self.prediction_key()].dims[1].value  # type: ignore
-    )
-    return n_species_in_model
 
   def _set_logical_device(self) -> None:
     if "CPU" in self._device_name:
@@ -329,15 +287,6 @@ class PBBackend(Backend, ABC):
     else:
       raise AssertionError()
 
-  def copy_to_device(self, batch: np.ndarray) -> Tensor:
-    from tensorflow import convert_to_tensor, device, float32
-
-    assert self._logical_device_name is not None
-    assert batch.dtype == np.float32
-
-    with device(self._logical_device_name):  # type: ignore
-      tensor = convert_to_tensor(batch, dtype=float32)
-    return tensor
 
   @final
   def predict(self, batch: Tensor) -> Tensor:
@@ -369,23 +318,7 @@ class PBBackend(Backend, ABC):
     assert embeddings.dtype == float32
     return embeddings
 
-  def copy_from_device(self, inference_result: Tensor) -> np.ndarray:
-    from tensorflow import Tensor
 
-    assert isinstance(inference_result, Tensor)
-    inference_result_np = inference_result.numpy()
-    return inference_result_np
-
-  def half_precision(self, inference_result: Tensor) -> Tensor:
-    from tensorflow import Tensor, cast, device, float16, float32
-
-    assert self._logical_device_name is not None
-    assert isinstance(inference_result, Tensor)
-    assert inference_result.dtype == float32
-    with device(self._logical_device_name):  # type: ignore
-      inference_result = cast(inference_result, float16)
-      assert inference_result.dtype == float16
-    return inference_result
 
 
 class BackendLoader:
@@ -400,66 +333,11 @@ class BackendLoader:
     self._backend_kwargs = backend_kwargs
     self._backend: VersionedBackendProtocol | None = None
 
-  def unload_backend(self) -> None:
-    assert self._backend is not None
-    self._backend.unload()
-    self._backend = None
 
-  def _load_backend(
-    self, device_name: str, half_precision: bool
-  ) -> VersionedBackendProtocol:
-    assert self._backend is None
-    backend = self._backend_type(
-      model_path=self._model_path,
-      device_name=device_name,
-      half_precision=half_precision,
-      **self._backend_kwargs,
-    )
-    backend.load()
-    self._backend = backend
-    return backend
 
-  def load_backend_in_main_process_if_possible(
-    self, devices: list[str], half_precision: bool
-  ) -> None:
-    unique_devices = set(devices)
-    same_device_for_all_workers = len(unique_devices) == 1
-    if (
-      same_device_for_all_workers
-      and multiprocessing.get_start_method() == "fork"
-      and self._backend_type.supports_cow()
-    ):
-      device_name = unique_devices.pop()
-      self._load_backend(device_name, half_precision)
 
-  def load_backend(
-    self, device_name: str, half_precision: bool
-  ) -> VersionedBackendProtocol:
-    if self._backend is None:
-      return self._load_backend(device_name, half_precision)
-    assert self._backend is not None
-    return self._backend
 
-  @property
-  def backend(self) -> VersionedBackendProtocol:
-    assert self._backend is not None
-    return self._backend
 
-  @classmethod
-  def _get_n_species(
-    cls,
-    model_path: Path,
-    backend_type: type[VersionedBackendProtocol],
-    kwargs: dict[str, Any],
-  ) -> int | None:
-    try:
-      loader = cls(model_path, backend_type, kwargs)
-      loader.load_backend("CPU", half_precision=False)
-      n_species_in_model = loader.backend.n_species
-      return n_species_in_model
-    except Exception as ex:
-      get_logger_for_package(__name__).error(f"Error loading model: {ex}")
-      return None
 
   @classmethod
   def check_model_can_be_loaded(
@@ -530,27 +408,6 @@ class BackendLoader:
       raise ValueError("Failed to detect custom classifier type.") from e
 
 
-def _detect_tflite_custom_classifier(
-  model_path: Path,
-  library: LIBRARY_TYPES,
-  prediction_to_type: dict[int, tuple[str, int]],
-) -> tuple[int, str] | None:
-  try:
-    interp = load_tf_model(model_path, library, allocate_tensors=True)
-    output_details = interp.get_output_details()
-    output_indices = {int(detail["index"]) for detail in output_details}
-    for pred_idx, (type_name, _enc_idx) in prediction_to_type.items():
-      if pred_idx in output_indices:
-        for detail in output_details:
-          if int(detail["index"]) == pred_idx:
-            n_species = int(detail["shape"][1])
-            return n_species, type_name
-    return None
-  except Exception as ex:
-    get_logger_for_package(__name__).error(
-      f"Error detecting custom classifier type: {ex}"
-    )
-    return None
 
 
 def import_tf() -> None:
@@ -667,41 +524,6 @@ def load_pb_model(model_path: Path, logical_device_name: str) -> Any:
   return model
 
 
-def load_pb_model_legacy(model_path: Path, device: str) -> Any:
-  import absl.logging
-
-  absl_verbosity_before = absl.logging.get_verbosity()
-  absl.logging.set_verbosity(absl.logging.ERROR)
-  tf_verbosity_before = logging.getLogger("tensorflow").level
-  logging.getLogger("tensorflow").setLevel(logging.ERROR)
-  os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
-  import tensorflow as tf
-
-  # tf.random.set_seed(0)
-  start = time.perf_counter()
-  # with tf.device(device):  # type: ignore
-
-  device_index = int(device.split(":")[1]) if ":" in device else 0
-  os.environ["CUDA_VISIBLE_DEVICES"] = str(device_index)
-  # tf.config.set_visible_devices("/device:GPU:1", "GPU")
-
-  # Note: memory growth needs to be set before loading the model and
-  # maybe only once in the main process
-  physical_devices = tf.config.list_physical_devices("GPU")
-  assert len(physical_devices) == 1
-  tf.config.experimental.set_memory_growth(physical_devices[0], True)
-
-  with tf.device("GPU:0"):  # type: ignore
-    model = tf.saved_model.load(str(model_path.absolute()))
-  end = time.perf_counter()
-  logger = get_logger_for_package(__name__)
-  logger.debug(
-    f"Model loaded from {model_path.absolute()} in {end - start:.2f} seconds."
-  )
-
-  absl.logging.set_verbosity(absl_verbosity_before)
-  logging.getLogger("tensorflow").setLevel(tf_verbosity_before)
-  return model
 
 
 @overload

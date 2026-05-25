@@ -102,46 +102,4 @@ class PredictionWorker(WorkerBase):
     assert self._backend is not None
     return self._backend.predict(batch)
 
-  def _get_block(
-    self,
-    file_indices: np.ndarray,
-    segment_indices: np.ndarray,
-    infer_result: np.ndarray,
-  ) -> tuple[np.ndarray, ...]:
-    if self._species_dtype is None:
-      n_species = infer_result.shape[1]
-      self._species_dtype = get_uint_dtype(n_species - 1)
 
-    if self._apply_sigmoid:
-      assert self._sigmoid_sensitivity is not None
-      infer_result = flat_sigmoid_logaddexp_fast(
-        infer_result,
-        sensitivity=-1.0,
-        bias=self._sigmoid_sensitivity,
-      )
-
-    invalid_mask = (infer_result < self._thresholds) | self._blacklist
-
-    # set invalid scores to -inf for top-k selection
-    shadow = np.where(invalid_mask, -np.inf, infer_result)
-
-    # select top-k species (order is random!)
-    top_k_species = np.argpartition(shadow, -self._top_k, axis=1)[
-      :, -self._top_k :
-    ].astype(self._species_dtype, copy=False)
-
-    batch_idx = self._get_batch_idx(infer_result.shape[0])
-    top_k_scores = infer_result[batch_idx, top_k_species]
-    top_k_mask = invalid_mask[batch_idx, top_k_species]
-    return (
-      file_indices,
-      segment_indices,
-      top_k_species,
-      top_k_scores,
-      top_k_mask,
-    )
-
-  def _get_batch_idx(self, batch_size: int) -> np.ndarray:
-    if batch_size not in self._batch_idx_cache:
-      self._batch_idx_cache[batch_size] = np.arange(batch_size)[:, None]
-    return self._batch_idx_cache[batch_size]

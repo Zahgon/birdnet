@@ -149,10 +149,6 @@ class AcousticModelV2_4(AcousticModelBase):
   def get_segment_size_s(cls) -> float:
     return 3.0
 
-  @classmethod
-  @final
-  def get_segment_size_samples(cls) -> int:
-    return 144_000  # 3.0 * 48_000
 
   @classmethod
   @final
@@ -421,26 +417,7 @@ class AcousticModelV2_4(AcousticModelBase):
     Returns:
       AcousticEncodingResultBase: Object containing embeddings for each input array.
     """
-    input_arrays = InferenceConfig.validate_input_audio(inp)
-    max_n_arrays = len(input_arrays)
-
-    with self.encode_session(
-      n_producers=n_producers,
-      n_workers=n_workers,
-      batch_size=batch_size,
-      prefetch_ratio=prefetch_ratio,
-      overlap_duration_s=overlap_duration_s,
-      speed=speed,
-      bandpass_fmin=bandpass_fmin,
-      bandpass_fmax=bandpass_fmax,
-      half_precision=half_precision,
-      max_audio_duration_min=max_audio_duration_min,
-      show_stats=show_stats,
-      max_n_files=max_n_arrays,
-      device=device,
-      progress_callback=progress_callback,
-    ) as session:
-      return session.run_arrays(input_arrays)
+    pass
 
   def predict(
     self,
@@ -584,29 +561,4 @@ class AcousticModelV2_4(AcousticModelBase):
       AcousticPredictionResultBase: Object containing detected species and confidence
       scores.
     """
-    input_arrays = InferenceConfig.validate_input_audio(inp)
-    max_n_arrays = len(input_arrays)
-
-    with self.predict_session(
-      top_k=top_k,
-      n_producers=n_producers,
-      n_workers=n_workers,
-      batch_size=batch_size,
-      prefetch_ratio=prefetch_ratio,
-      overlap_duration_s=overlap_duration_s,
-      speed=speed,
-      bandpass_fmin=bandpass_fmin,
-      bandpass_fmax=bandpass_fmax,
-      apply_sigmoid=apply_sigmoid,
-      sigmoid_sensitivity=sigmoid_sensitivity,
-      default_confidence_threshold=default_confidence_threshold,
-      custom_confidence_thresholds=custom_confidence_thresholds,
-      custom_species_list=custom_species_list,
-      half_precision=half_precision,
-      max_audio_duration_min=max_audio_duration_min,
-      show_stats=show_stats,
-      progress_callback=progress_callback,
-      max_n_files=max_n_arrays,
-      device=device,
-    ) as session:
-      return session.run_arrays(input_arrays)
+    pass

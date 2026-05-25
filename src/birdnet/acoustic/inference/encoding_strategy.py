@@ -65,43 +65,6 @@ class EncodingStrategy(
       max_segment_index=resources.analyzer_resources.max_segment_idx_ptr,
     )
 
-  def create_workers(
-    self,
-    session_id: str,
-    config: InferenceConfig,
-    specific_config: EncodingConfig,
-    resources: PipelineResources,
-  ) -> list[WorkerBase]:
-    return [
-      EncodingWorker(
-        session_id=session_id,
-        backend_loader=resources.worker_resources.backend_loader,
-        device=resources.worker_resources.devices[i],
-        batch_size=config.processing_conf.batch_size,
-        wkr_ring_access_lock=resources.worker_resources.ring_access_lock,
-        n_slots=config.processing_conf.n_slots,
-        segment_duration_samples=config.model_conf.segment_size_samples,
-        out_q=resources.worker_resources.results_queue,
-        logging_queue=resources.logging_resources.logging_queue,
-        logging_level=resources.logging_resources.logging_level,
-        prd_all_done_event=resources.producer_resources.all_finished,
-        rf_file_indices=resources.ring_buffer_resources.rf_file_indices,
-        rf_segment_indices=resources.ring_buffer_resources.rf_segment_indices,
-        rf_audio_samples=resources.ring_buffer_resources.rf_audio_samples,
-        rf_batch_sizes=resources.ring_buffer_resources.rf_batch_sizes,
-        rf_flags=resources.ring_buffer_resources.rf_flags,
-        sem_fill=resources.ring_buffer_resources.sem_filled_slots,
-        sem_free=resources.ring_buffer_resources.sem_free_slots,
-        wkr_stats_queue=resources.stats_resources.wkr_stats_queue,
-        cancel_event=resources.processing_resources.cancel_event,
-        sem_active_workers=resources.stats_resources.sem_active_workers,
-        end_event=resources.processing_resources.end_event,
-        start_signal=resources.worker_resources.start_signals[i],
-        finish_signal=resources.worker_resources.finish_signals[i],
-        half_precision=config.processing_conf.half_precision,
-      )
-      for i in range(config.processing_conf.workers)
-    ]
 
   def create_files_result(
     self,
@@ -257,8 +220,6 @@ class EncodingStrategy(
       ),
     )
 
-  def get_benchmark_dir_name(self) -> str:
-    return "encoding"
 
   def save_results_extra(
     self, result: AcousticEncodingResultBase, benchmark_run_out_dir: Path, prepend: str
